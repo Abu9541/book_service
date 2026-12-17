@@ -1,0 +1,48 @@
+name: Docker and kind
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t book-service:ci .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: lab7
+      - name: Deploy
+        run: |
+          kind load docker-image book-service:ci --name lab7
+          kubectl apply -f k8s/book.yml
+          kubectl rollout status deployment/book-service --timeout=120s
+          kubectl get pods,svc
+      - name: Check HTTP
+        run: |
+          kubectl port-forward svc/book-service 18080:8080 &
+          trap 'kill $!' EXIT
+          url=http://127.0.0.1:18080/books
+          data='{"title":"Dune","author":"Herbert","price":450,"stock":5}'
+          id=$(curl -fsS --retry 8 --retry-connrefused --json "$data" "$url" | jq -er .id)
+          curl -fsS "$url/$id" | jq -e '.book | select(.stock == 5)'
+          curl -fsS -X PATCH --json '{"delta":-5}' "$url/$id/stock"
+          curl -fsS "$url/$id" | jq -e '.book | select(.in_stock == false and .stock == 0)'
+      - name: Docker Hub
+        if: github.ref == 'refs/heads/main'
+        env:
+          USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login -u "$USERNAME" --password-stdin
+          for tag in main sha-${GITHUB_SHA:0:7}; do
+            image="$USERNAME/book-service:$tag"
+            docker tag book-service:ci "$image"
+            docker push "$image"
+          done

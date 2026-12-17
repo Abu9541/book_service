@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: book-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: book-service}
+  template:
+    metadata:
+      labels: {app: book-service}
+    spec:
+      containers:
+        - name: book
+          image: book-service:ci
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+            - containerPort: 9090
+          readinessProbe:
+            tcpSocket: {port: 8080}
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: book-service
+spec:
+  selector: {app: book-service}
+  ports:
+    - {name: http, port: 8080}
+    - {name: grpc, port: 9090}
