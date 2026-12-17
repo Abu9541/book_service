@@ -39,3 +39,4 @@ func TestInvalidBook(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+func lintExample() {}
